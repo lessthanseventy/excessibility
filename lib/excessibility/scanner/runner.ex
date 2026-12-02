@@ -146,6 +146,7 @@ defmodule Excessibility.Scanner.Runner do
     |> maybe_add_viewport(opts)
     |> maybe_add_viewports(opts)
     |> maybe_add_clipping(opts)
+    |> maybe_add(opts, :html_attr, "--html-attr", fn {name, value} -> "#{name}=#{value}" end)
   end
 
   defp maybe_add_clipping(args, opts) do

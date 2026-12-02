@@ -522,6 +522,106 @@ defmodule Mix.Tasks.ExcessibilityTest do
     File.write!(Path.join(@snapshot_dir, name), content)
   end
 
+  describe "--dir" do
+    setup do
+      dir = Path.join(System.tmp_dir!(), "a11y_dir_#{:erlang.unique_integer([:positive])}")
+      File.mkdir_p!(Path.join(dir, "findings"))
+      File.write!(Path.join(dir, "index.html"), "<html></html>")
+      File.write!(Path.join(dir, "findings/one.html"), "<html></html>")
+      File.write!(Path.join(dir, "findings/one.bad.html"), "<html></html>")
+      out = Path.join(dir, "out")
+      log = Path.join(dir, "argv.log")
+
+      mock_path =
+        create_mock_script("""
+        #!/usr/bin/env node
+        const fs = require("fs");
+        const argv = process.argv.slice(2);
+        fs.appendFileSync(#{inspect(log)}, JSON.stringify(argv) + "\\n");
+        const bad = argv[0].endsWith("one.html") && argv.includes("data-palette=dark");
+        const violations = bad
+          ? [{id: "color-contrast", impact: "serious", description: "d", helpUrl: "", nodes: [{}, {}]}]
+          : [];
+        process.stdout.write(JSON.stringify({violations, passes: [], incomplete: []}));
+        """)
+
+      Application.put_env(:excessibility, :axe_runner_path, mock_path)
+      on_exit(fn -> File.rm_rf!(dir) end)
+
+      %{dir: dir, out: out, log: log}
+    end
+
+    test "scans pages in place once per palette without touching the snapshot folder", %{dir: dir, out: out, log: log} do
+      output =
+        capture_io(fn ->
+          Excessibility.run(["--dir", dir, "--palettes", "data-palette=light,sepia", "--out", out])
+        end)
+
+      assert output =~ "Checking 2 page(s)"
+      assert output =~ "All 4 snapshot(s) passed"
+      assert File.ls!(@snapshot_dir) == []
+
+      calls = log |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&Jason.decode!/1)
+      assert length(calls) == 4
+      assert Enum.all?(calls, fn [url | _] -> String.starts_with?(url, "file://" <> dir) end)
+      assert Enum.count(calls, &(["--html-attr", "data-palette=sepia"] -- &1 == [])) == 2
+
+      %{"pages" => pages} = out |> Path.join("results.json") |> File.read!() |> Jason.decode!()
+
+      assert Enum.map(pages, & &1["page"]) ==
+               ["findings/one.html [light]", "findings/one.html [sepia]", "index.html [light]", "index.html [sepia]"]
+
+      assert Enum.all?(pages, & &1["passed"])
+    end
+
+    test "exits non-zero and records the violation when a palette fails", %{dir: dir, out: out} do
+      output =
+        capture_io(fn ->
+          assert catch_exit(Excessibility.run(["--dir", dir, "--palettes", "data-palette=light,dark", "--out", out])) ==
+                   {:shutdown, 1}
+        end)
+
+      assert output =~ "findings/one.html [dark]"
+      assert output =~ "color-contrast"
+
+      %{"pages" => pages} = out |> Path.join("results.json") |> File.read!() |> Jason.decode!()
+      failed = Enum.find(pages, &(not &1["passed"]))
+
+      assert failed["page"] == "findings/one.html [dark]"
+      assert [%{"rule" => "color-contrast", "impact" => "serious", "elements" => 2}] = failed["violations"]
+    end
+
+    test "puts screenshots in --out, one per page and palette", %{dir: dir, out: out, log: log} do
+      capture_io(fn ->
+        Excessibility.run(["--dir", dir, "--palettes", "data-palette=light", "--screenshots", "--out", out])
+      end)
+
+      shots =
+        log
+        |> File.read!()
+        |> String.split("\n", trim: true)
+        |> Enum.map(&Jason.decode!/1)
+        |> Enum.map(fn argv -> argv |> Enum.drop_while(&(&1 != "--screenshot")) |> Enum.at(1) end)
+        |> Enum.sort()
+
+      assert shots == [Path.join(out, "findings--one--light.png"), Path.join(out, "index--light.png")]
+    end
+
+    test "fails on a directory with no pages", %{out: out} do
+      empty = Path.join(out, "empty")
+      File.mkdir_p!(empty)
+      assert_raise Mix.Error, ~r/No HTML files found/, fn -> Excessibility.run(["--dir", empty]) end
+    end
+
+    test "refuses test arguments, and a malformed --palettes", %{dir: dir} do
+      assert_raise Mix.Error, ~r/cannot run tests/, fn -> Excessibility.run(["--dir", dir, "test/foo_test.exs"]) end
+
+      assert_raise Mix.Error, ~r/Invalid --palettes/, fn ->
+        Excessibility.run(["--dir", dir, "--palettes", "light,dark"])
+      end
+    end
+  end
+
   defp setup_passing_mock(_context) do
     mock_path =
       create_mock_script("""
