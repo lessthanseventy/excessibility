@@ -1,0 +1,16 @@
+[tools]
+erlang = "28.3.1"
+elixir = "1.19.5-otp-28"
+node = "20.19.6"
+
+[tasks.check]
+description = "The gate, as CI runs it: deps, format, npm + Playwright chromium, warnings as errors, Credo, the suite"
+run = [
+  "mix deps.get",
+  "mix format --check-formatted",
+  "npm --prefix assets install",
+  "npx --prefix assets playwright install chromium",
+  "MIX_ENV=test mix compile --warnings-as-errors",
+  "MIX_ENV=test mix credo --strict",
+  "mix test",
+]
