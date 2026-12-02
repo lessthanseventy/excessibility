@@ -131,8 +131,11 @@ defmodule Mix.Tasks.Excessibility do
         {nil, args}
 
       {spec, args} ->
-        case String.split(spec, "=", parts: 2) do
-          [attr, values] when attr != "" and values != "" -> {{attr, String.split(values, ",", trim: true)}, args}
+        # An empty value list would scan nothing and pass, so it is refused too.
+        with [attr, values] when attr != "" <- String.split(spec, "=", parts: 2),
+             [_ | _] = values <- String.split(values, ",", trim: true) do
+          {{attr, values}, args}
+        else
           _ -> Mix.raise("Invalid --palettes: #{spec} (expected ATTR=v1,v2,..., e.g. data-palette=light,dark)")
         end
     end

@@ -619,6 +619,10 @@ defmodule Mix.Tasks.ExcessibilityTest do
       assert_raise Mix.Error, ~r/Invalid --palettes/, fn ->
         Excessibility.run(["--dir", dir, "--palettes", "light,dark"])
       end
+
+      assert_raise Mix.Error, ~r/Invalid --palettes/, fn ->
+        Excessibility.run(["--dir", dir, "--palettes", "data-palette=,"])
+      end
     end
   end
 

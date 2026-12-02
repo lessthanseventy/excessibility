@@ -194,6 +194,23 @@ defmodule Excessibility.ScannerTest do
 
       refute Enum.any?(report.violations, &(&1.id == "image-alt"))
     end
+
+    test "sets :html_attr on <html> before the scan" do
+      path =
+        write_tmp_html("""
+        <html lang="en"><head><title>Test</title>
+        <style>html[data-palette=dim] p { color: #999; background: #aaa; }</style></head>
+        <body><main><p>Hello there</p></main></body></html>
+        """)
+
+      on_exit(fn -> File.rm(path) end)
+
+      {:ok, plain} = Scanner.scan("file://#{path}")
+      {:ok, dim} = Scanner.scan("file://#{path}", html_attr: {"data-palette", "dim"})
+
+      refute Enum.any?(plain.violations, &(&1.id == "color-contrast"))
+      assert Enum.any?(dim.violations, &(&1.id == "color-contrast"))
+    end
   end
 
   describe "scan/2 — animations" do
