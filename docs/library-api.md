@@ -356,6 +356,7 @@ have, run `mix excessibility --screenshots --viewports 1440x900,320x800`.
 | `mix excessibility` | Run axe-core against all existing snapshots |
 | `mix excessibility [test args]` | Run tests, then axe-core on new snapshots (passthrough to mix test) |
 | `mix excessibility --screenshots` | Also save a full-page PNG beside each snapshot, one per `--viewports` width |
+| `mix excessibility --dir DIR [--palettes ATTR=v1,v2] [--out DIR]` | Scan a built directory of HTML in place, once per palette (`ATTR` set on `<html>`); screenshots and `results.json` go to `--out`; exits non-zero on any violation. Cost is one axe run per page × palette × viewport: about 2.5 s per page and palette at two widths on a laptop, so sample pages for a gate rather than scanning a whole site |
 | `mix excessibility.check [url]` | Run axe-core on a live URL via Playwright |
 | `mix excessibility.snapshots` | List and manage HTML snapshots |
 | `mix excessibility.baseline` | Lock current snapshots as baseline |

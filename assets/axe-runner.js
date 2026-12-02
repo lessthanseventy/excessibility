@@ -11,7 +11,8 @@ const USAGE =
   "Usage: node axe-runner.js <url> " +
   "[--screenshot path] [--wait-for selector] [--wait-until load|domcontentloaded|networkidle] " +
   "[--disable-rules r1,r2] [--tags t1,t2] [--timeout ms] [--viewport WxH] " +
-  "[--viewports WxH,WxH,...] [--check-clipping] [--clipping-ratio 0.9] [--user-agent ua]";
+  "[--viewports WxH,WxH,...] [--check-clipping] [--clipping-ratio 0.9] [--user-agent ua] " +
+  "[--html-attr name=value]";
 
 const DEFAULT_UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
@@ -43,6 +44,7 @@ function parseArgs(argv) {
     checkClipping: false,
     clippingRatio: 0.9,
     userAgent: null,
+    htmlAttr: null,
   };
 
   for (let i = 1; i < argv.length; i++) {
@@ -108,6 +110,12 @@ function parseArgs(argv) {
         opts.userAgent = next;
         i++;
         break;
+      case "--html-attr": {
+        const eq = next ? next.indexOf("=") : -1;
+        if (eq > 0) opts.htmlAttr = [next.slice(0, eq), next.slice(eq + 1)];
+        i++;
+        break;
+      }
     }
   }
 
@@ -334,6 +342,7 @@ async function main() {
     checkClipping,
     clippingRatio,
     userAgent,
+    htmlAttr,
   } = opts;
 
   const isFileUrl = url.startsWith("file://");
@@ -398,6 +407,10 @@ async function main() {
         await closeQuietly(browser);
         process.exit(1);
       }
+    }
+
+    if (htmlAttr) {
+      await page.evaluate(([name, value]) => document.documentElement.setAttribute(name, value), htmlAttr);
     }
 
     if (waitFor) {

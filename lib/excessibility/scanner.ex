@@ -163,6 +163,7 @@ defmodule Excessibility.Scanner do
           user_agent: String.t() | nil,
           screenshot: Path.t() | nil,
           disable_rules: [String.t()],
+          html_attr: {String.t(), String.t()},
           fallback: boolean()
         ]
 
@@ -191,6 +192,8 @@ defmodule Excessibility.Scanner do
     * `:user_agent` — Override the default Chrome UA string
     * `:screenshot` — Path to save a full-page PNG
     * `:disable_rules` — List of axe rule IDs to skip
+    * `:html_attr` — `{name, value}` set on the `<html>` element after load,
+      before the scan; how a page is scanned under each of its palettes
     * `:fallback` — Fall back to curl + file:// on Playwright failure
       (default: `true`, remote URLs only)
 

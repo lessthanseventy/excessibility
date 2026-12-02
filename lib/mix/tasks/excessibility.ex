@@ -37,6 +37,22 @@ defmodule Mix.Tasks.Excessibility do
       # screenshot per snapshot per width
       mix excessibility --screenshots --viewports 1440x900,320x800
 
+  Scan a built directory of HTML in place, no copy into the snapshot folder,
+  once per palette, and write the evidence where you say. It exits non-zero on
+  any violation, so it can gate a build:
+
+      mix excessibility --dir _site --palettes data-palette=light,dark,contrast,sepia \\
+        --viewports 1280x800,390x800 --screenshots --out _a11y
+
+  `--dir DIR` scans every `*.html` under DIR (recursively; `.good.html` and
+  `.bad.html` are skipped) over `file://`, and fails when DIR has none.
+  `--palettes ATTR=v1,v2,...` scans each page once per value, with ATTR set on
+  `<html>` after load. `--out DIR` receives the screenshots and `results.json`
+  (per page and palette: pass or fail, each violation's rule, impact, viewport
+  and element count, and any rule findings); without it screenshots sit beside
+  each page. Each page/palette/viewport costs one axe run, so a gate run grows
+  with all three.
+
   ## Configuration
 
   - `:axe_disable_rules` - List of axe rule IDs to disable (default: `[]`)
@@ -70,15 +86,55 @@ defmodule Mix.Tasks.Excessibility do
   def run(args) do
     {viewports, args} = extract_viewports(args)
     {check_clipping?, args} = extract_check_clipping(args)
+    {dir, args} = extract_value(args, "--dir")
+    {palettes, args} = extract_palettes(args)
+    {out, args} = extract_value(args, "--out")
     {screenshots?, test_args} = extract_screenshots(args)
-    scan_config = %{viewports: viewports, check_clipping?: check_clipping?, screenshots?: screenshots?}
 
-    if test_args == [] do
+    scan_config = %{
+      viewports: viewports,
+      check_clipping?: check_clipping?,
+      screenshots?: screenshots?,
+      palettes: palettes,
+      out: out
+    }
+
+    cond do
+      dir != nil and test_args != [] ->
+        Mix.raise("--dir scans files in place and cannot run tests: #{Enum.join(test_args, " ")}")
+
+      dir != nil ->
+        run_axe_on_dir(dir, scan_config)
+
       # No test args - check all existing snapshots
-      run_axe_on_all(scan_config)
-    else
+      test_args == [] ->
+        run_axe_on_all(scan_config)
+
       # With args - run tests first, then check new snapshots
-      run_tests_then_check(test_args, scan_config)
+      true ->
+        run_tests_then_check(test_args, scan_config)
+    end
+  end
+
+  defp extract_value(args, flag) do
+    case Enum.split_while(args, &(&1 != flag and not String.starts_with?(&1, flag <> "="))) do
+      {_all, []} -> {nil, args}
+      {leading, [^flag, value | rest]} -> {value, leading ++ rest}
+      {leading, [^flag]} -> Mix.raise("#{flag} needs a value, got nothing after #{Enum.join(leading, " ")}")
+      {leading, [attached | rest]} -> {String.replace_prefix(attached, flag <> "=", ""), leading ++ rest}
+    end
+  end
+
+  defp extract_palettes(args) do
+    case extract_value(args, "--palettes") do
+      {nil, args} ->
+        {nil, args}
+
+      {spec, args} ->
+        case String.split(spec, "=", parts: 2) do
+          [attr, values] when attr != "" and values != "" -> {{attr, String.split(values, ",", trim: true)}, args}
+          _ -> Mix.raise("Invalid --palettes: #{spec} (expected ATTR=v1,v2,..., e.g. data-palette=light,dark)")
+        end
     end
   end
 
@@ -178,7 +234,23 @@ defmodule Mix.Tasks.Excessibility do
     end
 
     Mix.shell().info("Checking #{length(files)} snapshot(s)...\n")
-    run_axe(files, scan_config)
+    run_axe(files, nil, scan_config)
+  end
+
+  defp run_axe_on_dir(dir, scan_config) do
+    root = Path.expand(dir)
+
+    files =
+      root
+      |> Path.join("**/*.html")
+      |> Path.wildcard()
+      |> Enum.reject(&String.ends_with?(&1, [".bad.html", ".good.html"]))
+      |> Enum.sort()
+
+    if files == [], do: Mix.raise("No HTML files found under #{root}")
+
+    Mix.shell().info("Checking #{length(files)} page(s) under #{dir}...\n")
+    run_axe(files, root, scan_config)
   end
 
   defp run_tests_then_check(args, scan_config) do
@@ -217,7 +289,7 @@ defmodule Mix.Tasks.Excessibility do
     Mix.shell().info("\n## Accessibility Check\n")
     Mix.shell().info("Checking #{length(new_snapshots)} snapshot(s)...\n")
 
-    run_axe(new_snapshots, scan_config)
+    run_axe(new_snapshots, nil, scan_config)
   end
 
   defp list_snapshots do
@@ -230,13 +302,51 @@ defmodule Mix.Tasks.Excessibility do
 
   # Screenshots are opt-in: a few hundred snapshots x N viewports through a
   # browser costs minutes, so `mix excessibility` stays image-free by default.
-  defp screenshot_opts(_file, false), do: []
-  defp screenshot_opts(file, true), do: [screenshot: String.replace_suffix(file, ".html", ".png")]
+  defp screenshot_opts(_target, false), do: []
+  defp screenshot_opts(%{shot: shot}, true), do: [screenshot: shot]
+
+  # One entry per page and palette; the rule scan and cross-snapshot checks
+  # read the file alone, so only its first entry carries them.
+  defp scan_targets(files, root, %{palettes: palettes, out: out}) do
+    palette_attrs =
+      case palettes do
+        nil -> [nil]
+        {attr, values} -> Enum.map(values, &{attr, &1})
+      end
+
+    Enum.flat_map(files, &file_targets(&1, root, out, palette_attrs))
+  end
+
+  defp file_targets(file, root, out, palette_attrs) do
+    page = if root, do: Path.relative_to(file, root), else: Path.basename(file)
+    stem = page |> String.replace_suffix(".html", "") |> String.replace("/", "--")
+    shot_dir = out || Path.dirname(file)
+
+    palette_attrs
+    |> Enum.with_index()
+    |> Enum.map(fn
+      {nil, index} ->
+        %{file: file, label: page, attr: nil, first?: index == 0, shot: Path.join(shot_dir, stem <> ".png")}
+
+      {{_, value} = attr, index} ->
+        %{
+          file: file,
+          label: "#{page} [#{value}]",
+          attr: attr,
+          first?: index == 0,
+          shot: Path.join(shot_dir, "#{stem}--#{value}.png")
+        }
+    end)
+  end
 
   defp axe_scan(url, [], opts), do: Excessibility.Scanner.scan(url, opts)
   defp axe_scan(url, viewports, opts), do: Excessibility.Scanner.scan_viewports(url, viewports, opts)
 
-  defp run_axe(files, %{viewports: viewports, check_clipping?: check_clipping?, screenshots?: screenshots?}) do
+  defp run_axe(
+         files,
+         root,
+         %{viewports: viewports, check_clipping?: check_clipping?, screenshots?: screenshots?} = scan_config
+       ) do
     disable_rules = Application.get_env(:excessibility, :axe_disable_rules, [])
     scan_opts = if disable_rules == [], do: [], else: [disable_rules: disable_rules]
     scan_opts = if check_clipping?, do: [{:check_clipping, true} | clipping_ratio_opts()] ++ scan_opts, else: scan_opts
@@ -247,22 +357,27 @@ defmodule Mix.Tasks.Excessibility do
     cross_by_file = cross_snapshot_findings(files)
 
     results =
-      Enum.map(files, fn file ->
+      Enum.map(scan_targets(files, root, scan_config), fn %{file: file, label: label, attr: attr, first?: first?} =
+                                                            target ->
         file_url = "file://" <> Path.expand(file)
-        axe_result = axe_scan(file_url, viewports, screenshot_opts(file, screenshots?) ++ scan_opts)
+        html_attr_opts = if attr, do: [html_attr: attr], else: []
+        axe_result = axe_scan(file_url, viewports, screenshot_opts(target, screenshots?) ++ html_attr_opts ++ scan_opts)
 
         lv_findings =
-          if lv_rules_enabled? do
+          if lv_rules_enabled? and first? do
             Excessibility.LiveViewRules.scan_file(file, lv_opts).findings
           else
             []
           end
 
-        {file, axe_result, %{findings: lv_findings ++ Map.get(cross_by_file, file, [])}}
+        cross_findings = if first?, do: Map.get(cross_by_file, file, []), else: []
+
+        {label, axe_result, %{findings: lv_findings ++ cross_findings}}
       end)
 
     {passed, failed} = Enum.split_with(results, &file_passed?/1)
 
+    write_results(scan_config.out, results)
     print_scan_warnings(results)
 
     if failed == [] do
@@ -270,8 +385,8 @@ defmodule Mix.Tasks.Excessibility do
     else
       Mix.shell().info("### Issues Found\n")
 
-      Enum.each(failed, fn {file, axe_result, lv_result} ->
-        Mix.shell().info("**#{Path.basename(file)}**")
+      Enum.each(failed, fn {label, axe_result, lv_result} ->
+        Mix.shell().info("**#{label}**")
         print_axe(axe_result)
         print_lv(lv_result)
       end)
@@ -279,6 +394,43 @@ defmodule Mix.Tasks.Excessibility do
       Mix.shell().info("\n#{length(failed)} file(s) with issues, #{length(passed)} passed")
       exit({:shutdown, 1})
     end
+  end
+
+  defp write_results(nil, _results), do: :ok
+
+  defp write_results(out, results) do
+    File.mkdir_p!(out)
+
+    pages =
+      Enum.map(results, fn {label, axe_result, %{findings: findings}} = result ->
+        put_scan_error(
+          %{
+            page: label,
+            passed: file_passed?(result),
+            violations: axe_violations(axe_result),
+            findings: Enum.map(findings, &Map.take(&1, [:rule, :severity, :selector, :message]))
+          },
+          axe_result
+        )
+      end)
+
+    File.write!(Path.join(out, "results.json"), Jason.encode_to_iodata!(%{pages: pages}, pretty: true))
+  end
+
+  defp put_scan_error(page, {:error, reason}), do: Map.put(page, :error, format_error(reason))
+  defp put_scan_error(page, _), do: page
+
+  defp axe_violations({:ok, %{results: results}}) when is_list(results) do
+    Enum.flat_map(results, fn %{viewport: viewport, violations: violations} ->
+      Enum.map(violations, &violation_summary(&1, format_viewport(viewport)))
+    end)
+  end
+
+  defp axe_violations({:ok, %{violations: violations}}), do: Enum.map(violations, &violation_summary(&1, nil))
+  defp axe_violations({:error, _reason}), do: []
+
+  defp violation_summary(%{id: id, impact: impact, nodes: nodes}, viewport) do
+    %{rule: id, impact: impact, viewport: viewport, elements: length(nodes)}
   end
 
   # Cross-snapshot checks compare consecutive snapshots of the same test
@@ -317,8 +469,8 @@ defmodule Mix.Tasks.Excessibility do
   # trusted, so they must surface even when every file passes.
   defp print_scan_warnings(results) do
     Enum.each(results, fn
-      {file, {:ok, %{warnings: [_ | _] = warnings}}, _lv_result} ->
-        Mix.shell().info("WARNING #{Path.basename(file)}:")
+      {label, {:ok, %{warnings: [_ | _] = warnings}}, _lv_result} ->
+        Mix.shell().info("WARNING #{label}:")
         Enum.each(warnings, &Mix.shell().info("  #{&1}"))
 
       _ ->
