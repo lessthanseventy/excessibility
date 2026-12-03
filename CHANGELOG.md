@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Locked dependencies are updated past their security advisories (phoenix, plug, idna, phoenix_live_view, db_connection), the bundled `playwright` is `~1.65.1` and `@axe-core/playwright` 4.14.1.
-- Wallaby, a `:test`-only optional dependency, is declared only on OTP 27 and later: its hackney 4 needs `quic`, which does not compile on OTP 26. The supported OTP floor is unchanged; on OTP 26 the suite skips the one test that builds a `Wallaby.Session`.
+- **Erlang/OTP 27 or later is now required** (Elixir 1.18 or later, as before). The updated test dependencies pull in hackney 4, whose `quic` does not compile on OTP 26, so CI no longer runs OTP 26.
 
 ## [0.24.0] - 2026-11-16
 

@@ -30,7 +30,7 @@ jobs:
     strategy:
       matrix:
         elixir: ['1.18', '1.19']
-        otp: ['26', '27']
+        otp: ['27']
         include:
           - elixir: '1.20'
             otp: '27'
