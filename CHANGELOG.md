@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `mix excessibility --dir DIR [--palettes ATTR=v1,v2] [--out DIR]` scans a built directory of HTML in place, once per palette, and writes screenshots and `results.json` to `--out`; it exits non-zero on any violation. No copy into the snapshot folder is needed.
 
+### Changed
+
+- Locked dependencies are updated past their security advisories (phoenix, plug, idna, phoenix_live_view, db_connection), the bundled `playwright` is `~1.65.1` and `@axe-core/playwright` 4.14.1.
+- Wallaby, a `:test`-only optional dependency, is declared only on OTP 27 and later: its hackney 4 needs `quic`, which does not compile on OTP 26. The supported OTP floor is unchanged; on OTP 26 the suite skips the one test that builds a `Wallaby.Session`.
+
 ## [0.24.0] - 2026-11-16
 
 ### Added
