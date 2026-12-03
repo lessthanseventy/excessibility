@@ -17,6 +17,8 @@ queries it ran, and the patterns that stand out.
 
 ## Install
 
+Needs Elixir 1.18 or later on Erlang/OTP 27 or later.
+
 ```elixir
 def deps do
   [

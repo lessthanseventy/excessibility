@@ -147,25 +147,17 @@ defmodule Excessibility.MixProject do
       {:mox, "~> 1.1", only: :test},
       {:phoenix, "~> 1.5"},
       {:phoenix_live_view, "~> 1.1"},
-      {:quokka, "~> 2.13", only: [:dev, :test], runtime: false}
-    ] ++ wallaby()
-  end
-
-  # Wallaby is optional - add it to your project if you want Wallaby.Session support.
-  # `runtime: false` keeps the modules compiled and on the code path (so the
-  # `Wallaby.Session` struct and `Code.ensure_loaded?/1` in `Excessibility.Source`
-  # still work) but stops Wallaby's OTP application from auto-starting under
-  # `mix test`. That auto-start runs `Wallaby.Chrome.validate/0`, which *raises*
-  # when no `chromedriver` is on `PATH`, crashing the pure-unit suite on any
-  # machine without a browser driver, even though every test mocks `:browser_mod`
-  # and never needs a live driver. Its hackney 4 needs `quic`, which does not compile
-  # before OTP 27, so older OTPs test without it.
-  defp wallaby do
-    if String.to_integer(System.otp_release()) >= 27 do
-      [{:wallaby, "~> 0.25", optional: true, only: :test, runtime: false}]
-    else
-      []
-    end
+      {:quokka, "~> 2.13", only: [:dev, :test], runtime: false},
+      # Wallaby is optional - add it to your project if you want Wallaby.Session support.
+      # `runtime: false` keeps the modules compiled and on the code path (so the
+      # `Wallaby.Session` struct and `Code.ensure_loaded?/1` in `Excessibility.Source`
+      # still work) but stops Wallaby's OTP application from auto-starting under
+      # `mix test`. That auto-start runs `Wallaby.Chrome.validate/0`, which *raises*
+      # when no `chromedriver` is on `PATH` — crashing the pure-unit suite on any
+      # machine without a browser driver, even though every test mocks `:browser_mod`
+      # and never needs a live driver.
+      {:wallaby, "~> 0.25", optional: true, only: :test, runtime: false}
+    ]
   end
 
   defp public_module?(mod, _meta) do

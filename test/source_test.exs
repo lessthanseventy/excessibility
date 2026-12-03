@@ -21,9 +21,8 @@ defmodule Excessibility.SourceTest do
     assert Excessibility.Source.to_html(conn) =~ "Hello"
   end
 
-  @tag skip: not Code.ensure_loaded?(Wallaby.Session)
   test "Wallaby.Session uses injected browser_mod" do
-    session = struct(Wallaby.Session, id: "test")
+    session = %Wallaby.Session{id: "test"}
 
     expect(Excessibility.BrowserMock, :page_source, fn ^session -> "<html>Wallaby</html>" end)
     assert Excessibility.Source.to_html(session) =~ "Wallaby"
