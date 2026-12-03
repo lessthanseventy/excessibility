@@ -1,3 +1,8 @@
+defmodule MyApp.IndexLive do
+  @moduledoc false
+  def __live__, do: %{log: false}
+end
+
 defmodule Excessibility.TelemetryCapture.EventCaptureTest do
   use ExUnit.Case
 
